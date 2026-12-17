@@ -44,7 +44,7 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每�
    3. 已处理表中的 SB、LongObs 下已有 SB*_beam* 文件夹的 SB 视为已下载，去掉。
    4. 去掉尚未公开的数据。还有要下载的 → 建立 LongObs 文件夹（没有要下载的就不建）。
    5. 每 20 个文件 stage 一次；把链接中的 '+' 改回 %2B（修复 403）。
-   6. 逐对下载：先下载数据文件；成功才下载对应 .checksum；数据失败则删除残留文件、记录到 failed_downloads.txt，继续下一个。
+   6. 逐对下载：先下载数据文件；成功才下载对应 .checksum；数据失败则删除残留文件、记录到 failed_downloads.txt（位置由 config.py 的 FAILED_LOG 设置），继续下一个。
    7. 累加本次运行的下载量。
 4. 本次运行（一次 download 调用）累计下载量 ≥ MAX_DOWNLOAD_TB → 停止，返回"达到上限"（单独运行时提示处理后再运行；run_pipeline.py 会在处理完后自动下载本组剩下的）。否则继续下一个源。
 5. 再次运行时，已下载或已处理的 SB 自动跳过（续传）。
@@ -89,25 +89,26 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每�
 
 1. 判断：SB 文件夹里已有 .ds？
    - 是 → 打印 skipped，正常退出。
-2. 计算观测时刻的源位置：
+2. 删除 SB 文件夹里的 *dstools-temp*（上次 extract-ds 被中断时留下的临时 MS，否则它会拒绝再次运行）。
+3. 计算观测时刻的源位置：
    - 从 OBSERVATIONS 按 obs_id = ASKAP-<SB> 取 t_min（找不到则用 60800）。
    - 年数 = (t_min − 51545) / 365.25。
    - RA = RA_J2000 + pmra × 年数 / 3600000 / cos(Dec)；Dec = Dec_J2000 + pmdec × 年数 / 3600000（自行缺失按 0）。
-3. 步骤 1 — 建模。判断：wsclean_model/wsclean-MFS-I-model.fits 已存在？
+4. 步骤 1 — 建模。判断：wsclean_model/wsclean-MFS-I-model.fits 已存在？
    - 是 → 跳过步骤 1。
    - 否 →
      1. dstools-askap-preprocess（失败只警告，继续；已修正过的 MS 会"失败"）。
      2. dstools-create-model（失败 → 任务失败退出）。
      3. 删除已有的 .subtracted.ms（旧结果已过时）。
-4. 步骤 2 — 插入并减去模型。判断：.subtracted.ms 已存在？
+5. 步骤 2 — 插入并减去模型。判断：.subtracted.ms 已存在？
    - 是 → 跳过步骤 2。
    - 否 →
      1. dstools-insert-model -p <RA> <Dec>（失败 → 退出）。
      2. dstools-subtract-model --split-ms，生成 .subtracted.ms（失败 → 退出）。
-5. 步骤 3 — 提取动态谱：dstools-extract-ds -p <RA> <Dec> <.subtracted.ms> <SB文件夹>.ds。
+6. 步骤 3 — 提取动态谱：dstools-extract-ds -p <RA> <Dec> <.subtracted.ms> <SB文件夹>.ds。
    - 失败或 .ds 未生成 → 任务失败退出。
-6. 步骤 4 — 清理：删除原始 .ms 和 .subtracted.ms；wsclean_model 中只保留 wsclean-MFS-I-image.fits 和 wsclean-MFS-V-image.fits。
-7. 打印 "<SB>: done"，正常退出。
+7. 步骤 4 — 清理：删除原始 .ms 和 .subtracted.ms；wsclean_model 中只保留 wsclean-MFS-I-image.fits 和 wsclean-MFS-V-image.fits。
+8. 打印 "<SB>: done"，正常退出。
 
 最终每个 SB 文件夹保留：SB<id>_beam<nn>.ds、wsclean_model/wsclean-MFS-I-image.fits、wsclean_model/wsclean-MFS-V-image.fits。
 

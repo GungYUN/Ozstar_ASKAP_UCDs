@@ -97,7 +97,7 @@ def download_urls_safely(url_list, savedir, source_name):
                 print(f"    WARNING: download failed, file skipped: {data_url}")
                 print(f"       Error: {e}")
                 failed_urls.append((data_url, str(e)))
-                with open('failed_downloads.txt', 'a') as f_log:
+                with open(config.FAILED_LOG, 'a') as f_log:
                     f_log.write(f"{source_name} | {data_url} | {e}\n")
 
                 # 清理可能因下载中断而留下的不完整残留文件 (remove a partial file left by a failed download)
@@ -211,7 +211,7 @@ def download(start, end):
                     time.sleep(retry_delay)
                 else:
                     print("Maximum retries reached, source skipped")
-                    with open('failed_downloads.txt', 'a') as f:
+                    with open(config.FAILED_LOG, 'a') as f:
                         f.write(f"Failed to download for {Name[i]}\n")
 
         if total_downloaded >= limit:

@@ -2,7 +2,7 @@
 Submit sources one by one: one Slurm array task per downloaded SB, with the Part 2 settings in config.py.
 
 用法（在 farnarkle 的 tmux 中，源下载完成后）/ Usage (on farnarkle, in tmux, after the sources have finished downloading):
-  python submit_source.py /fred/oz299/qhuang/DStools_Auto_Processing/Visibility/UCS2001-2050/UCS*
+  python submit_source.py /fred/oz538/qhuang/DStools_Auto_Processing/Visibility/UCS2001-2050/UCS*
 队列中最多同时有 N_SOURCES 个源：队列满时，下一个源等到有源完成后再提交。
 At most N_SOURCES sources are in the queue: when it is full, the next source waits until one has finished.
 已在队列中的源、已有 .ds 或已在已处理表（config.py 的 PROCESSED）中的 SB 都会跳过，所以之后再次运行同一命令，只会提交剩下的或失败的部分。

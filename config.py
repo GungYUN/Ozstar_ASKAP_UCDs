@@ -2,17 +2,18 @@
 # Constants only: Part 1 (download) and Part 2 (inside the SIF) run in different Python environments
 
 # ===== Catalogue and range =====
-CATALOGUE = '/fred/oz299/qhuang/DStools_Auto_Processing/UltracoolSheet_Version2.1_index_unbinaryUCD.csv'
+CATALOGUE = '/fred/oz538/qhuang/DStools_Auto_Processing/UltracoolSheet_Version2.1_index_unbinaryUCD.csv'
 UCS_START = 2001       # first source to download (any number)
 UCS_END = 2100         # last source to download (any number); data go to UCS1-50, UCS51-100, ... by UCS number
 SPTNUM_THRESHOLD = 20   # only process sources with sptnumabs_formula >= this value
 
 # ===== Output paths =====
-DATA_ROOT = '/fred/oz299/qhuang/DStools_Auto_Processing/Visibility'                # data saved to DATA_ROOT/UCS1-50/<source>/LongObs/
-OBSERVATIONS = '/fred/oz299/qhuang/DStools_Auto_Processing/UCDs_observations.csv'  # output of query_catalogue.py
+DATA_ROOT = '/fred/oz538/qhuang/DStools_Auto_Processing/Visibility'                # data saved to DATA_ROOT/UCS1-50/<source>/LongObs/
+OBSERVATIONS = '/fred/oz538/qhuang/DStools_Auto_Processing/UCDs_observations.csv'  # output of query_catalogue.py
 
-# ===== Processed SBs (record_processed.py) =====
-PROCESSED = '/fred/oz299/qhuang/DStools_Auto_Processing/processed_SBs.csv'  # source,sb; listed SBs are not downloaded or processed again
+# ===== Record files =====
+PROCESSED = '/fred/oz538/qhuang/DStools_Auto_Processing/processed_SBs.csv'  # source,sb; listed SBs are not downloaded or processed again
+FAILED_LOG = '/fred/oz538/qhuang/DStools_Auto_Processing/failed_downloads.txt'  # files and sources that failed to download
 
 # ===== CASDA download =====
 CASDA_USER = 'qhua0119@uni.sydney.edu.au'
@@ -20,7 +21,7 @@ MAX_DOWNLOAD_TB = 2    # download limit per run of query_visibility.py (TB)
 MAX_FILE_GB = 50       # files larger than this (GB) are not downloaded
 
 # ===== Part 2: DStools processing with Slurm (DStools options are in dstools_config.py) =====
-SIF = '/fred/oz299/qhuang/dstools/dstools-260925.sif'
+SIF = '/fred/oz538/qhuang/dstools/dstools-260925.sif'
 N_SOURCES = 2            # sources in the Slurm queue at the same time (submit_source.py waits while it is full)
 N_PARALLEL = 5           # SBs of one source running at the same time
 CPUS_PER_SB = 8          # cores for each SB task (keep -j in dstools_config.py the same)

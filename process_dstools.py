@@ -42,6 +42,13 @@ if any(f.endswith('.ds') for f in os.listdir(sb_path)):  # 已有 .ds 说明已�
     print(f'{sb_folder}: .ds already exists, skipped')
     sys.exit()
 
+# 上次中断（如超时）时 extract-ds 留下的临时 MS 会使它拒绝再次运行，开始前先删除；与 extract-ds 正常结束时自己删除的文件相同
+# Temp MSs left by an interrupted extract-ds (e.g. a timeout) make it refuse to run again, so delete them first;
+# they are the same files extract-ds deletes itself when it finishes
+for f in glob.glob(os.path.join(sb_path, '*dstools-temp*')):
+    print('Removing a temp MS left by an earlier run:', os.path.basename(f))
+    shutil.rmtree(f, onexc=remove_readonly)
+
 # 观测时刻的源位置：星表位置 + J2000 以来的自行（t_min 为 MJD）
 # Source position at the observation time: catalogue position + proper motion since J2000 (t_min in MJD)
 star = pd.read_csv(config.CATALOGUE, index_col='UCS_name').loc[source]
