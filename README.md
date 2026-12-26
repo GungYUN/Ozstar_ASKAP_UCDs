@@ -17,7 +17,8 @@ Downloads ASKAP visibilities from CASDA for the ultracool dwarfs (UCDs) in the U
 | `process_decompress.sh` | One Slurm task: checks the MD5, unpacks one SB, then runs `process_dstools.py` inside the SIF |
 | `process_dstools.py` | Processes one SB with DStools: builds and subtracts the sky model, extracts the dynamic spectrum, cleans up |
 | `record_processed.py` | Adds every SB that has a `.ds` to the processed table (`PROCESSED`); SBs in this table are not downloaded or processed again |
-| `run_pipeline.py` | Runs everything automatically, group by group: download, submit, wait until done, record |
+| `run_pipeline.py` | Runs everything automatically, group by group: download, submit, record |
+| `check_remaining.py` | Counts the sources and SBs in `UCS_START`–`UCS_END` that are not processed yet (read-only) |
 | `Documents/` | Detailed flow of every program (`PIPELINE_FLOW.md`, in Chinese) |
 
 ## How to run
@@ -30,7 +31,7 @@ Downloads ASKAP visibilities from CASDA for the ultracool dwarfs (UCDs) in the U
    source env.sh
    ```
 
-3. **Build the observation table** (once, and again when CASDA has new data). `process_dstools.py` reads the observation time of each SB from it.
+3. **Build the observation table** (once, and again when CASDA has new data). `check_remaining.py` uses it to count the remaining SBs. Each run rewrites the whole table, with only the sources that pass `SPTNUM_THRESHOLD`.
    ```bash
    python query_catalogue.py
    ```
@@ -40,11 +41,15 @@ Downloads ASKAP visibilities from CASDA for the ultracool dwarfs (UCDs) in the U
    tmux new -s pipeline
    python run_pipeline.py
    ```
-   - The source range is split into groups of `GROUP_SIZE` UCS numbers. Each group is downloaded, processed and recorded before the next group starts.
+   - The source range is split into groups of `GROUP_SIZE` UCS numbers. Each group is downloaded and submitted, then the next group is downloaded without waiting for the jobs to finish.
    - The first run asks for the CASDA password; keyring saves it.
    - To come back to the session, log in to the same farnarkle node and run `tmux attach -t pipeline`.
 
-5. **Resume.** If it stops, run the same command again. Downloaded SBs, processed SBs and sources already in the queue are skipped. For a long range, first set `UCS_START` to the group where it stopped.
+5. **Check and resume.** A login-node restart stops `run_pipeline.py`, but the submitted jobs keep running. To see what is left:
+   ```bash
+   python check_remaining.py
+   ```
+   If anything is left, run `python run_pipeline.py` again. Downloaded SBs, processed SBs and sources already in the queue are skipped. For a long range, first set `UCS_START` to the group where it stopped.
 
 **Steps by hand (instead of step 4):**
 ```bash

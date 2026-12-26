@@ -5,7 +5,6 @@ Process one SB with DStools: the original process_sb_folder(), one SB per Slurm 
 A step is skipped when its output already exists, so a failed task can simply be submitted again."""
 import glob
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -14,6 +13,7 @@ import sys
 import numpy as np
 import pandas as pd
 from astropy.io import fits
+from casacore.tables import table
 
 import config
 import dstools_config as ds
@@ -49,25 +49,23 @@ for f in glob.glob(os.path.join(sb_path, '*dstools-temp*')):
     print('Removing a temp MS left by an earlier run:', os.path.basename(f))
     shutil.rmtree(f, onexc=remove_readonly)
 
-# 观测时刻的源位置：星表位置 + J2000 以来的自行（t_min 为 MJD）
-# Source position at the observation time: catalogue position + proper motion since J2000 (t_min in MJD)
+# 原始 MS（排除 .subtracted.ms）(the original MS, not the .subtracted.ms)
+ms_file = os.path.join(sb_path, next(f for f in os.listdir(sb_path) if f.endswith('.ms') and not f.endswith('.subtracted.ms')))
+
+# 观测时刻的源位置：星表位置 + J2000 以来的自行。观测时刻取 MS 中的第一个时间，由秒换算为天，即 MJD
+# Source position at the observation time: catalogue position + proper motion since J2000.
+# The observation time is the first time in the MS, converted from seconds to days (MJD)
 star = pd.read_csv(config.CATALOGUE, index_col='UCS_name').loc[source]
-obs = pd.read_csv(config.OBSERVATIONS, usecols=['obs_id', 't_min'])
-sb_number = re.search(r'SB(\d+)_beam', sb_folder).group(1)
-t_min = obs.loc[obs['obs_id'] == f'ASKAP-{sb_number}', 't_min'].max()  # 找不到时为 NaN (NaN if not found)
-if np.isnan(t_min):
-    print(f'Warning: SB{sb_number} not in {config.OBSERVATIONS}, using t_min = 60800')
-    t_min = 60800
-years = (t_min - MJD_J2000) / 365.25
+with table(ms_file, ack=False) as t:
+    mjd = t.getcell('TIME', 0) / 86400
+years = (mjd - MJD_J2000) / 365.25
 # 自行缺失时按 0 处理；单位 mas/yr，除以 3600000 换算为度 (missing proper motion = 0; mas/yr to deg)
 pmra = 0 if np.isnan(star['pmra_formula']) else star['pmra_formula']
 pmdec = 0 if np.isnan(star['pmdec_formula']) else star['pmdec_formula']
 ra = star['ra_j2000_formula'] + pmra * years / 3600000 / np.cos(np.radians(star['dec_j2000_formula']))  # pmra_formula 含 cos(Dec)，所以 RA 改正要除以 cos(Dec) (pmra_formula includes cos(Dec))
 dec = star['dec_j2000_formula'] + pmdec * years / 3600000
-print(f'{source} {sb_folder}: {years:.2f} years after J2000, RA {ra}, Dec {dec}')
+print(f'{source} {sb_folder}: MJD {mjd:.4f}, {years:.2f} years after J2000, RA {ra}, Dec {dec}')
 
-# 原始 MS（排除 .subtracted.ms）(the original MS, not the .subtracted.ms)
-ms_file = os.path.join(sb_path, next(f for f in os.listdir(sb_path) if f.endswith('.ms') and not f.endswith('.subtracted.ms')))
 model_path = os.path.join(sb_path, 'wsclean_model')
 
 # 1. 预处理并建立天空模型（模型已存在时跳过）。

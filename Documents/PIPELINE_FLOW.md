@@ -13,12 +13,13 @@
 | query_visibility.py | 有网络的节点（tmux），或被 run_pipeline.py 导入 | 下载 .ms.tar 和 .checksum |
 | submit_source.py | farnarkle 登录节点（tmux），或被 run_pipeline.py 调用 | 逐个源提交 Slurm 数组作业，控制队列 |
 | run_pipeline.py | farnarkle 登录节点（tmux） | 第三步总控：按组自动交替下载和处理 |
+| check_remaining.py | farnarkle 登录节点 | 只读：统计范围内还没有处理的源和 SB |
 | record_processed.py | 登录节点（被 run_pipeline.py 每组调用一次），也在 ada 上运行一次 | 扫描 .ds，把已处理的"源 × SB"追加到已处理表 PROCESSED |
 | process_decompress.sh | Slurm 计算节点 | 一个任务 = 一个 SB：MD5 校验、解压、进入 SIF |
 | process_dstools.py | 计算节点，SIF 内 | DStools 四步处理 |
 
 整体顺序：query_catalogue.py → query_visibility.py → submit_source.py → (Slurm) process_decompress.sh → process_dstools.py。
-run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每组结束后记入已处理表（第 6、7 节）；也可以手动分别运行 query_visibility.py 和 submit_source.py。
+run_pipeline.py 按组自动重复"下载 → 提交 → 记入已处理表"，组与组之间不等待处理完（第 6、7 节）；也可以手动分别运行 query_visibility.py 和 submit_source.py。
 下载和提交都跳过已处理表中的 SB（第 7 节）。
 
 ## 1. query_catalogue.py：建立观测表
@@ -91,8 +92,8 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每�
    - 是 → 打印 skipped，正常退出。
 2. 删除 SB 文件夹里的 *dstools-temp*（上次 extract-ds 被中断时留下的临时 MS，否则它会拒绝再次运行）。
 3. 计算观测时刻的源位置：
-   - 从 OBSERVATIONS 按 obs_id = ASKAP-<SB> 取 t_min（找不到则用 60800）。
-   - 年数 = (t_min − 51545) / 365.25。
+   - 观测时刻 = 原始 MS 的 TIME 列第一个值 / 86400（秒换算为天，即 MJD）。不读观测表。
+   - 年数 = (MJD − 51545) / 365.25。
    - RA = RA_J2000 + pmra × 年数 / 3600000 / cos(Dec)；Dec = Dec_J2000 + pmdec × 年数 / 3600000（自行缺失按 0）。
 4. 步骤 1 — 建模。判断：wsclean_model/wsclean-MFS-I-model.fits 已存在？
    - 是 → 跳过步骤 1。
@@ -118,18 +119,19 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每�
 
 对每一组（从 UCS_START 起每 GROUP_SIZE 个编号，最后一组截到 UCS_END；分组与 UCS1-50 等存放文件夹无关）：
 1. 打印组名和时间。
-2. 判断：本组还有源在 Slurm 队列中（重启时可能出现）？
+2. 判断：本组还有源在 Slurm 队列中（重启后，或从第 5 步回来时可能出现）？
    - 是 → 每 5 分钟检查一次，等它们全部离开队列（否则新下载的 .checksum 会改变排序，使任务号错位）。
 3. 下载：download(start, end)。
 4. 提交：本组中有数据文件夹的源（DATA_ROOT/UCS<a>-<a+49>/UCS<n>）→ 运行 submit_source.py <这些文件夹>。
    - 失败（sbatch 出错，如 Slurm 维护）→ 打印提示，5 分钟后对本组重试；成功之前不下载下一组。
-5. 等待本组的源全部离开队列（全部处理完），每 5 分钟检查一次。
-6. 判断：第 3 步是否因达到 MAX_DOWNLOAD_TB 而停止？
-   - 是 → 回到第 3 步，下载本组剩下的。
-   - 否 → 第 7 步。
-7. 记录：record()（第 7 节），把新生成的 .ds 记入已处理表，然后进入下一组。
+5. 判断：第 3 步是否因达到 MAX_DOWNLOAD_TB 而停止？
+   - 是 → 回到第 2 步，等已下载的部分处理完，再下载本组剩下的。
+   - 否 → 第 6 步。
+6. 记录：record()（第 7 节），把目前已生成的 .ds 记入已处理表，然后直接进入下一组，不等本组处理完。
 
-全部组完成 → 打印 "All groups done"。失败的 SB 不自动重试。
+全部组提交后 → 等范围内的源全部离开队列 → 再 record() 一次 → 打印 "All groups done"。失败的 SB 不自动重试。
+
+磁盘上最多同时有：上一组最后至多 N_SOURCES 个源的未处理数据 + 新一组的数据（submit_source.py 在队列满时会等待，所以不会继续积压）。
 
 ## 7. record_processed.py：已处理表
 
@@ -144,11 +146,16 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每�
 4. 打印新增的行数。表只追加，不删除。
 
 运行时机：
-- run_pipeline.py 每组处理完后自动运行一次。
+- run_pipeline.py 每组提交后、以及最后全部处理完时自动运行。
 - 把数据从 OzSTAR 搬到 ada 前，先手动运行一次（python record_processed.py）；只搬已处理完的组。
 - ada 原有的结果：在 ada 上把 config.py 的 DATA_ROOT 改为 ada 的 Visibility、PROCESSED 改为 ada 上的路径，运行一次，再把生成的行加到 OzSTAR 的表中。ada 上生成的这个文件就是 ada 处理过的 SB 名单，可以留作记录。
 
 使用：query_visibility.py 不下载表中的 SB；submit_source.py 不提交表中的 SB；process_dstools.py 不读这张表。
+
+检查剩余：check_remaining.py（只读，不登录 CASDA，随时可以运行）。
+剩余 = 观测表中 UCS_START–UCS_END 范围内、通过光谱型条件、已公开的 SB − 已处理表中的 SB − 已有 .ds 的 SB。
+打印每个还有剩余的源及其 SB 编号、总数、当前在队列中的源、观测表的生成时间。
+观测表生成之后才公开的 SB 不会算入；要包括它们，先重新运行 query_catalogue.py。
 
 ## 8. 续跑与失败处理（流程图中的回路）
 
@@ -158,12 +165,13 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 等待处理完"，每�
   失败的 SB 不会记入已处理表；如果它的数据已经搬走，再次运行这一段时会重新下载、处理。
 - 重做某个 SB → 删掉已处理表中它那一行；它的 SB 文件夹如果还在 OzSTAR 上，也一并删掉（否则仍视为已下载，.ds 也会被重新记入）。
 - 已在队列中的源、已完成的 SB 都会被跳过，所以重复运行同一命令是安全的。
+- 登录节点重启会中断 run_pipeline.py，但不影响已提交的作业。运行 check_remaining.py 查看还剩多少。
 - run_pipeline.py 中断 → 重新运行同一命令：从第一组开始，已完成的组很快走过（每个源查询一次 CASDA），前面各组失败的 SB 会再提交一次；范围很长时可先把 UCS_START 改为当前组的起点。
 - CASDA 登录失败（密码错误，或登录时网络、服务器故障）→ run_pipeline.py 退出，需手动重新运行。
 
 ## 9. 并行结构（层级）
 
-- 一次 run_pipeline.py 运行 → 多个组，依次进行（一组下载、处理完，再下一组）。
+- 一次 run_pipeline.py 运行 → 多个组，依次下载和提交；下载新一组时，上一组最后的源可以仍在处理。
 - 一次 submit_source.py 运行 → 多个源（队列中同时最多 N_SOURCES 个）。
 - 一个源 → 一个 Slurm 数组作业（同时最多 N_PARALLEL 个 SB 任务）。
 - 一个 SB → 一个数组任务：process_decompress.sh → process_dstools.py（四步依次执行）。

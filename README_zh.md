@@ -17,7 +17,8 @@
 | `process_decompress.sh` | 一个 Slurm 任务：校验 MD5、解压一个 SB，然后在 SIF 中运行 `process_dstools.py` |
 | `process_dstools.py` | 用 DStools 处理一个 SB：建立并减去天空模型，提取动态谱，清理中间文件 |
 | `record_processed.py` | 把所有已有 `.ds` 的 SB 记入已处理表（`PROCESSED`）；表中的 SB 不再下载、不再处理 |
-| `run_pipeline.py` | 按组自动运行全部流程：下载、提交、等待处理完、记录 |
+| `run_pipeline.py` | 按组自动运行全部流程：下载、提交、记录 |
+| `check_remaining.py` | 统计 `UCS_START`–`UCS_END` 范围内还没有处理的源和 SB（只读） |
 | `Documents/` | 每个程序的详细流程（`PIPELINE_FLOW.md`） |
 
 ## 运行步骤
@@ -30,7 +31,7 @@
    source env.sh
    ```
 
-3. **建立观测表**（运行一次；CASDA 有新数据时再运行）。`process_dstools.py` 从这张表中读取每个 SB 的观测时间。
+3. **建立观测表**（运行一次；CASDA 有新数据时再运行）。`check_remaining.py` 用这张表统计剩余的 SB。每次运行都会重写整张表，只包含满足 `SPTNUM_THRESHOLD` 的源。
    ```bash
    python query_catalogue.py
    ```
@@ -40,11 +41,15 @@
    tmux new -s pipeline
    python run_pipeline.py
    ```
-   - 源的范围按 `GROUP_SIZE` 个 UCS 编号分组。每组下载、处理、记录完成后，再进入下一组。
+   - 源的范围按 `GROUP_SIZE` 个 UCS 编号分组。每组下载并提交后，直接下载下一组，不等作业处理完。
    - 第一次运行时会询问 CASDA 密码，keyring 会把它保存下来。
    - 要回到会话，先登录同一台 farnarkle 节点，再运行 `tmux attach -t pipeline`。
 
-5. **续跑**：中途停止后，重新运行同一命令即可。已下载的 SB、已处理的 SB、已在队列中的源都会跳过。范围很长时，可以先把 `UCS_START` 改为停下时所在组的起点。
+5. **检查和续跑**：登录节点重启会中断 `run_pipeline.py`，但已提交的作业会继续运行。查看还剩多少：
+   ```bash
+   python check_remaining.py
+   ```
+   如果还有剩余，重新运行 `python run_pipeline.py` 即可。已下载的 SB、已处理的 SB、已在队列中的源都会跳过。范围很长时，可以先把 `UCS_START` 改为停下时所在组的起点。
 
 **手动分步运行（代替第 4 步）：**
 ```bash
