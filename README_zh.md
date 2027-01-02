@@ -14,7 +14,7 @@
 | `query_catalogue.py` | 在 CASDA 查询星表中所有源的 visibility，保存观测表（`OBSERVATIONS`） |
 | `query_visibility.py` | 下载 `UCS_START`–`UCS_END` 范围内源的 `.ms.tar` 及对应的 `.checksum` |
 | `submit_source.py` | 把每个源作为一个 Slurm 数组作业提交（每个 SB 一个任务），队列中同时最多 `N_SOURCES` 个源 |
-| `process_decompress.sh` | 一个 Slurm 任务：校验 MD5、解压一个 SB，然后在 SIF 中运行 `process_dstools.py` |
+| `process_decompress.sh` | 一个 Slurm 任务：校验 MD5、解压一个 SB，在 SIF 中运行 `process_dstools.py`，成功后删除 `.ms.tar` |
 | `process_dstools.py` | 用 DStools 处理一个 SB：建立并减去天空模型，提取动态谱，清理中间文件 |
 | `record_processed.py` | 把所有已有 `.ds` 的 SB 记入已处理表（`PROCESSED`）；表中的 SB 不再下载、不再处理 |
 | `run_pipeline.py` | 按组自动运行全部流程：下载、提交、记录 |
@@ -57,7 +57,7 @@ python query_visibility.py                              # 下载 UCS_START–UCS
 python submit_source.py <DATA_ROOT>/UCS2001-2050/UCS*   # 提交这些源
 python record_processed.py                              # 记录已处理完的 SB
 ```
-作业全部结束后，再运行同一条 `submit_source.py` 命令，只会提交失败的 SB。
+作业全部结束后，再运行同一条 `submit_source.py` 命令，只会提交失败的 SB，每个都从 `.ms.tar` 重新开始。
 
 ## 结果
 

@@ -15,8 +15,8 @@
 | run_pipeline.py | farnarkle 登录节点（tmux） | 第三步总控：按组自动交替下载和处理 |
 | check_remaining.py | farnarkle 登录节点 | 只读：统计范围内还没有处理的源和 SB |
 | record_processed.py | 登录节点（被 run_pipeline.py 每组调用一次），也在 ada 上运行一次 | 扫描 .ds，把已处理的"源 × SB"追加到已处理表 PROCESSED |
-| process_decompress.sh | Slurm 计算节点 | 一个任务 = 一个 SB：MD5 校验、解压、进入 SIF |
-| process_dstools.py | 计算节点，SIF 内 | DStools 四步处理 |
+| process_decompress.sh | Slurm 计算节点 | 一个任务 = 一个 SB：MD5 校验、解压、进入 SIF，成功后删除 .ms.tar |
+| process_dstools.py | 计算节点，SIF 内 | DStools 处理 |
 
 整体顺序：query_catalogue.py → query_visibility.py → submit_source.py → (Slurm) process_decompress.sh → process_dstools.py。
 run_pipeline.py 按组自动重复"下载 → 提交 → 记入已处理表"，组与组之间不等待处理完（第 6、7 节）；也可以手动分别运行 query_visibility.py 和 submit_source.py。
@@ -79,37 +79,29 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 记入已处理表"，�
 
 1. 由任务号 SLURM_ARRAY_TASK_ID 取 LC_ALL=C 排序后的第 i 个 .checksum（与 submit_source.py 顺序一致）。
 2. 得到 tar 文件名和 SB 文件夹名 SB<id>_beam<nn>。
-3. 判断：tar 是否还在（尚未解压）？
-   - 是 → MD5 与 .checksum 比较：
-     - 不一致 → 打印错误，任务失败退出。
-     - 一致 → 解压到 SB 文件夹，删除 tar（.checksum 保留）。失败则退出。
-   - 否 → 已解压，直接下一步。
-4. module load apptainer，在 SIF 中运行 python process_dstools.py <SB 文件夹>。
+3. 判断：SB 文件夹里已有 .ds？
+   - 是 → 打印 skipped，正常退出。
+4. 判断：.ms.tar 存在，且 MD5 与 .checksum 一致？
+   - 否 → 打印错误，任务失败退出。
+5. 从头开始：删除上次留下的 SB 文件夹（如果有），重新解压 .ms.tar。失败则退出。
+6. module load apptainer，在 SIF 中运行 python process_dstools.py <SB 文件夹>。
+7. 判断：第 6 步是否成功？
+   - 是 → 删除 .ms.tar（.checksum 保留）。
+   - 否 → 保留 .ms.tar，任务失败退出；再次提交时从第 1 步重新开始。
 
 ## 5. process_dstools.py：DStools 处理（SIF 内）
 
-1. 判断：SB 文件夹里已有 .ds？
-   - 是 → 打印 skipped，正常退出。
-2. 删除 SB 文件夹里的 *dstools-temp*（上次 extract-ds 被中断时留下的临时 MS，否则它会拒绝再次运行）。
-3. 计算观测时刻的源位置：
+SB 文件夹中只有刚解压的 MS。下面任何一步失败 → 任务失败退出，不生成 .ds。
+
+1. 计算观测时刻的源位置：
    - 观测时刻 = 原始 MS 的 TIME 列第一个值 / 86400（秒换算为天，即 MJD）。不读观测表。
    - 年数 = (MJD − 51545) / 365.25。
    - RA = RA_J2000 + pmra × 年数 / 3600000 / cos(Dec)；Dec = Dec_J2000 + pmdec × 年数 / 3600000（自行缺失按 0）。
-4. 步骤 1 — 建模。判断：wsclean_model/wsclean-MFS-I-model.fits 已存在？
-   - 是 → 跳过步骤 1。
-   - 否 →
-     1. dstools-askap-preprocess（失败只警告，继续；已修正过的 MS 会"失败"）。
-     2. dstools-create-model（失败 → 任务失败退出）。
-     3. 删除已有的 .subtracted.ms（旧结果已过时）。
-5. 步骤 2 — 插入并减去模型。判断：.subtracted.ms 已存在？
-   - 是 → 跳过步骤 2。
-   - 否 →
-     1. dstools-insert-model -p <RA> <Dec>（失败 → 退出）。
-     2. dstools-subtract-model --split-ms，生成 .subtracted.ms（失败 → 退出）。
-6. 步骤 3 — 提取动态谱：dstools-extract-ds -p <RA> <Dec> <.subtracted.ms> <SB文件夹>.ds。
-   - 失败或 .ds 未生成 → 任务失败退出。
-7. 步骤 4 — 清理：删除原始 .ms 和 .subtracted.ms；wsclean_model 中只保留 wsclean-MFS-I-image.fits 和 wsclean-MFS-V-image.fits。
-8. 打印 "<SB>: done"，正常退出。
+2. 预处理并建模：dstools-askap-preprocess → dstools-create-model。
+3. 插入并减去模型：把模型图像中的 NaN 改为 0 → dstools-insert-model -p <RA> <Dec> → dstools-subtract-model --split-ms，生成 .subtracted.ms。
+4. 提取动态谱：dstools-extract-ds -p <RA> <Dec> <.subtracted.ms> <SB文件夹>.ds。
+5. 清理：删除原始 .ms 和 .subtracted.ms；wsclean_model 中只保留 wsclean-MFS-I-image.fits 和 wsclean-MFS-V-image.fits。
+6. 打印 "<SB>: done"，正常退出。
 
 最终每个 SB 文件夹保留：SB<id>_beam<nn>.ds、wsclean_model/wsclean-MFS-I-image.fits、wsclean_model/wsclean-MFS-V-image.fits。
 
@@ -161,7 +153,8 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 记入已处理表"，�
 
 - 下载中断或达到 2 TB 上限 → 重新运行 query_visibility.py，已下载的 SB 跳过（run_pipeline.py 中自动进行）。
 - 个别文件、个别源下载失败 → 记录到 failed_downloads.txt 后跳过；之后再运行下载时补下。
-- SB 处理失败（没有 .ds）→ 作业全部结束后重新运行 submit_source.py，只提交这些 SB；process_dstools.py 从缺少输出的那一步继续。
+- SB 处理失败（没有 .ds）→ 作业全部结束后重新运行 submit_source.py，只提交这些 SB，每个都从 .ms.tar 重新开始，不会接着用已改动过的 MS（否则可能重复减模型，或用到只修正了一部分的数据）。
+  日志显示 "No .ms.tar" → 删掉该 SB 文件夹，再运行 run_pipeline.py 重新下载。
   失败的 SB 不会记入已处理表；如果它的数据已经搬走，再次运行这一段时会重新下载、处理。
 - 重做某个 SB → 删掉已处理表中它那一行；它的 SB 文件夹如果还在 OzSTAR 上，也一并删掉（否则仍视为已下载，.ds 也会被重新记入）。
 - 已在队列中的源、已完成的 SB 都会被跳过，所以重复运行同一命令是安全的。
@@ -174,5 +167,5 @@ run_pipeline.py 按组自动重复"下载 → 提交 → 记入已处理表"，�
 - 一次 run_pipeline.py 运行 → 多个组，依次下载和提交；下载新一组时，上一组最后的源可以仍在处理。
 - 一次 submit_source.py 运行 → 多个源（队列中同时最多 N_SOURCES 个）。
 - 一个源 → 一个 Slurm 数组作业（同时最多 N_PARALLEL 个 SB 任务）。
-- 一个 SB → 一个数组任务：process_decompress.sh → process_dstools.py（四步依次执行）。
+- 一个 SB → 一个数组任务：process_decompress.sh → process_dstools.py（各步依次执行）。
 - 同时运行的 SB 最多 N_SOURCES × N_PARALLEL 个；每个 SB 的核数、内存、时间为 config.py 的 CPUS_PER_SB、MEM_PER_SB_GB、TIME_PER_SB。

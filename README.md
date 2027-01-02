@@ -14,7 +14,7 @@ Downloads ASKAP visibilities from CASDA for the ultracool dwarfs (UCDs) in the U
 | `query_catalogue.py` | Queries CASDA for the visibilities of all catalogue sources and saves the observation table (`OBSERVATIONS`) |
 | `query_visibility.py` | Downloads the `.ms.tar` files and their `.checksum` files for sources `UCS_START`–`UCS_END` |
 | `submit_source.py` | Submits each source as one Slurm job array (one task per SB), with at most `N_SOURCES` sources in the queue |
-| `process_decompress.sh` | One Slurm task: checks the MD5, unpacks one SB, then runs `process_dstools.py` inside the SIF |
+| `process_decompress.sh` | One Slurm task: checks the MD5, unpacks one SB, runs `process_dstools.py` inside the SIF, and deletes the `.ms.tar` after success |
 | `process_dstools.py` | Processes one SB with DStools: builds and subtracts the sky model, extracts the dynamic spectrum, cleans up |
 | `record_processed.py` | Adds every SB that has a `.ds` to the processed table (`PROCESSED`); SBs in this table are not downloaded or processed again |
 | `run_pipeline.py` | Runs everything automatically, group by group: download, submit, record |
@@ -57,7 +57,7 @@ python query_visibility.py                              # download UCS_START–U
 python submit_source.py <DATA_ROOT>/UCS2001-2050/UCS*   # submit these sources
 python record_processed.py                              # record the finished SBs
 ```
-After the jobs finish, the same `submit_source.py` command submits only the SBs that failed.
+After the jobs finish, the same `submit_source.py` command submits only the SBs that failed; each one starts again from its `.ms.tar`.
 
 ## Results
 

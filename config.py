@@ -26,7 +26,7 @@ N_SOURCES = 4            # sources in the Slurm queue at the same time (submit_s
 N_PARALLEL = 8           # SBs of one source running at the same time
 CPUS_PER_SB = 8          # cores for each SB task (keep -j in dstools_config.py the same)
 MEM_PER_SB_GB = 40       # memory for each SB task in GB (keep --abs-mem in dstools_config.py below it)
-TIME_PER_SB = '3:30:00'  # time limit for each SB task (hours:minutes:seconds)
+TIME_PER_SB = '5:00:00'  # time limit for each SB task (hours:minutes:seconds)
 # Set MEM_PER_SB_GB and TIME_PER_SB from a test run: sacct -j <job id> -o JobID,State,Elapsed,MaxRSS
 
 # ===== Part 3: download-process loop (run_pipeline.py) =====
